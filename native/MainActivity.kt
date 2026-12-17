@@ -14,13 +14,29 @@ class MainActivity : FlutterActivity() {
     private var exportMime = "application/json"
     private val openCode = 4101
     private val saveCode = 4102
+    private val mediaCode = 4103
+    private var mediaKind = "gallery"
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jona/files").setMethodCallHandler { call, result ->
-            if (call.method != "open" && call.method != "save") { result.notImplemented(); return@setMethodCallHandler }
+            if (call.method != "open" && call.method != "save" && call.method != "media") { result.notImplemented(); return@setMethodCallHandler }
             if (pending != null) { result.error("BUSY", "A file operation is already open", null); return@setMethodCallHandler }
             pending = result
             try {
+                if (call.method == "media") {
+                    mediaKind = call.argument<String>("kind") ?: "gallery"
+                    val mediaIntent = when (mediaKind) {
+                        "camera" -> Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                        "record" -> Intent(android.provider.MediaStore.Audio.Media.RECORD_SOUND_ACTION)
+                        "gallery", "audio" -> Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = if (mediaKind == "audio") "audio/*" else "image/*"
+                        }
+                        else -> error("Unknown media option")
+                    }
+                    startActivityForResult(mediaIntent, mediaCode)
+                    return@setMethodCallHandler
+                }
                 val intent = if (call.method == "open") Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
@@ -38,6 +54,36 @@ class MainActivity : FlutterActivity() {
     }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == mediaCode) {
+            val result = pending ?: return
+            val kind = mediaKind
+            if (resultCode != Activity.RESULT_OK) { pending = null; result.success(null); return }
+            Thread {
+                try {
+                    val bytes = java.io.ByteArrayOutputStream()
+                    var mime: String
+                    var name: String
+                    if (kind == "camera" && data?.data == null) {
+                        @Suppress("DEPRECATION")
+                        val bitmap = data?.extras?.get("data") as? android.graphics.Bitmap ?: error("Camera did not return a photo")
+                        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bytes)
+                        mime = "image/jpeg"; name = "Camera.jpg"
+                    } else {
+                        val uri = data?.data ?: error("No media returned")
+                        mime = contentResolver.getType(uri) ?: error("Unknown media format")
+                        require(mime.startsWith(if (kind == "audio" || kind == "record") "audio/" else "image/")) { "Unsupported media type" }
+                        name = "Attachment." + (android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin")
+                        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name }
+                        contentResolver.openInputStream(uri)?.use { boundedCopy(it, bytes, if (mime.startsWith("audio/")) 3L * 1024 * 1024 else 12L * 1024 * 1024) } ?: error("Cannot read media")
+                    }
+                    val encoded = "data:$mime;base64," + android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
+                    runOnUiThread { pending = null; result.success(mapOf("name" to name, "data" to encoded)) }
+                } catch (e: Exception) {
+                    runOnUiThread { pending = null; result.error("MEDIA", e.message ?: "Media operation failed", null) }
+                }
+            }.start()
+            return
+        }
         if (requestCode != openCode && requestCode != saveCode) return
         val result = pending ?: return
         val payload = backup

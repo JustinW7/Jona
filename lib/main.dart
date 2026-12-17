@@ -24,6 +24,10 @@ class _JonaHomeState extends State<JonaHome> {
     controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.black)
+      ..addJavaScriptChannel('JonaClipboard', onMessageReceived: (message) async {
+        try { await Clipboard.setData(ClipboardData(text: message.message)); notify('Results copied'); }
+        catch (_) { notify('Could not copy results.'); }
+      })
       ..addJavaScriptChannel('JonaFiles', onMessageReceived: (message) => handleFile(message.message))
       ..loadFlutterAsset('assets/index.html');
   }
@@ -34,7 +38,17 @@ class _JonaHomeState extends State<JonaHome> {
     else return;
     try {
       final request = jsonDecode(message) as Map<String, dynamic>;
-      if (request['action'] == 'export') {
+      if (request['action'] == 'media') {
+        final side = request['side'];
+        try {
+          final media = await files.invokeMapMethod<String, dynamic>('media', {'kind': request['kind']});
+          final payload = {...?media, 'side': side};
+          await controller.runJavaScript('jonaMediaResult(${jsonEncode(jsonEncode(payload))})');
+        } catch (e) {
+          final payload = {'side': side, 'error': e is PlatformException ? (e.message ?? 'Media unavailable') : e.toString()};
+          await controller.runJavaScript('jonaMediaResult(${jsonEncode(jsonEncode(payload))})');
+        }
+      } else if (request['action'] == 'export') {
         final ok = await files.invokeMethod<bool>('save', {'name': request['name'] ?? 'jona-backup-${DateTime.now().toIso8601String().substring(0,10)}.json', 'mime': request['mime'] ?? 'application/json', 'share': request['share'] == true, 'data': request['data']});
         notify(ok == true ? 'File exported successfully.' : 'Export cancelled.');
       } else if (request['action'] == 'import') {

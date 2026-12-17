@@ -32,4 +32,12 @@ fi
 printf '%s\n' '-keep class com.github.luben.zstd.** { *; }' > android/app/jona-keep.pro
 # Set Android launcher label.
 sed -i 's/android:label="jona"/android:label="Jona"/' android/app/src/main/AndroidManifest.xml
+# Install Jona launcher artwork after Flutter scaffolding is generated.
+for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+  mkdir -p "android/app/src/main/res/mipmap-$density"
+  cp "branding/mipmap-$density/ic_launcher.png" "android/app/src/main/res/mipmap-$density/ic_launcher.png"
+done
+mkdir -p android/app/src/main/res/drawable-nodpi android/app/src/main/res/mipmap-anydpi-v26
+cp branding/drawable-nodpi/jona_adaptive_foreground.png android/app/src/main/res/drawable-nodpi/
+cp branding/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/
 flutter pub get

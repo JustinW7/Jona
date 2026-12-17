@@ -1,33 +1,27 @@
-# V0.5 diagnostic crash fix
-Release shrinking disabled; JNI keep rules included; native errors report the import stage. No Android runtime test was possible. A native process abort cannot be caught by Kotlin. If it persists, capture Android crash logs via wireless ADB. Existing data and application ID retained.
+# Jona Android v0.15 — Recall Results
 
-# Jona Android 0.4
-Modern and legacy Anki APKG import; native file picker, existing Flutter WebView UI and Jona JSON backup retained.
+Includes compact four Resume slots, review deck hierarchy, and shared completion report with Copy Results. Native Flutter clipboard bridge added; standalone HTML retains browser clipboard fallback. Progress is change in Good + Easy share in percentage points; unavailable for missing baseline. Review time is summed across rated cards. Build with bash setup.sh and flutter build apk --release. Android build and device testing not performed.
 
-## Build on Linux Mint
-```
-bash setup.sh
-flutter build apk --release
-```
-APK: build/app/outputs/flutter-apk/app-release.apk. Install over previous Jona only if package ID and signing certificate match. Back up existing data first.
+# Jona Android v0.14 — Four Resume slots
 
-## Import
-Hamburger > Import > select APKG > confirm. Standard forward/reversed two-field cards are merged as new cards; matching source or content is skipped. Supported images are embedded in local backup data. Basic HTML elements are preserved using an allowlist; custom CSS, scripts, audio, cloze, image occlusion, and Anki review history/FSRS state are not migrated. The image budget is 2 MiB uncompressed per import, and WebView localStorage has a device-specific quota; large imports may fail without committing the merge. Existing JSON restore replaces data after confirmation.
+Integrates the four-slot Resume HTML, with a maximum of four recent decks, saved session positions, and split deck-row touch areas. Native Dart/Kotlin and launcher artwork retained from v0.13. The resume state is stored separately in WebView localStorage. Build using `bash setup.sh` then `flutter build apk --release`. Standalone UI: `docs/index.html`.
 
-## Verification
-Host reference extraction from the user's actual modern APKG: 43 cards, 2 JPEG images, 271 review logs (not imported), six deck entries including parents. Browser merge test using extracted payload and real Chromium DOM with an in-memory localStorage substitute: 43 added, 43 duplicates skipped on second import, 2 image cards, 6 decks, image element rendered, unsafe HTML removed, serialized state saved to substitute. Android compilation, native SQLite/JNI decompression and actual device storage/file dialogs remain untested. No private source deck is bundled.
+Validation: JavaScript and setup script syntax, matching HTML copies, ZIP integrity. Android compilation and device-level resume testing not performed. Previous release tests below are historical.
 
-Reproduce host tests with Python 3, zstd CLI, Chromium and Python Playwright installed:
-```
-python3 tests/check_fixture.py /path/to/anki_test.apkg /tmp/jona-payload.json
-python3 tests/check_ui.py /tmp/jona-payload.json
-```
-The reference extraction is not the Android importer itself.
+# Jona Android v0.13 — Branding update
 
-# V0.6 – Latest UI and Android integration
-Uses the latest shuffle-settings HTML. Keeps the same package name, asset location and localStorage key. Includes the rating counters, deck ordering and bulk selection, CAT topics, daily box progress, review editing and whiteboard, summaries, and analytics date filters. TSV export is routed through the native save picker; Share Anki TSV saves first and then opens the Android share chooser. Full APKG export is not implemented. The V0.5 native APKG crash guard is retained, not proven to fix the device crash. Existing installations may require the same signing key to update. Do not uninstall without a verified backup.
+Adds the selected circular-arrow Jona flashcard logo as Android launcher artwork (legacy density assets and adaptive icon), browser favicon and compact in-app heading/drawer icon. The existing UI text, application logic, Dart/Kotlin source and storage schema are unchanged. `bash setup.sh` installs the icon resources before building.
 
-Additional browser checks (Chromium/Playwright): `python3 tests/check_preferences.py` passed for shuffle toggle, original order, reshuffling, saved preference, Today analytics filter, and TSV bridge request. Updated fixture and UI tests passed for 43 cards, six imported deck entries, two JPEGs, zero duplicates on reimport. Browser tests use a localStorage substitute. Android compilation and phone testing are not available here. The test fixture is not included.
+Validation for this release: JavaScript equality and syntax, shell syntax, resource XML parsing, ZIP integrity. Android build and visual device testing not performed. Prior performance results below are from v0.12, not new measurements.
 
-# V0.7 – Daily-first UI and monthly streak heatmap
-Updated assets/index.html from the latest full UI, retaining native V0.6 import/export code and restoring the native TSV bridge in the new HTML. Version code 7. Same package and storage key. Host fixture and Chromium merge/preferences tests rerun successfully. Android compilation, physical-device import and sharing remain unverified. The APK is not included; build using setup.sh and Flutter. Native crash guard remains unchanged.
+# Jona Android v0.12 — Performance edition
+
+Based on v0.11. Existing compact black UI, Daily Practice boxes, cross-box navigation, media editor, learning modes, and backup schema are retained. Native Dart/Kotlin code is unchanged. Derived in-memory indexes speed up deck/card lookup, home counters, and box membership; cached statistics invalidate on saves, data replacement, due-time boundaries, and day changes. All existing synchronous data writes remain in place. TSV export restores the native Android bridge (including share flag).
+
+Build: `bash setup.sh` then `flutter build apk --release`. Standalone UI: `docs/index.html`.
+
+## Validation
+Chromium tests: cross-box navigation, feedback completion, shuffle preferences, native TSV bridge message, host-side Anki fixture extraction and browser import (43 cards, 2 images, 6 deck entries, zero duplicate cards on repeat). Synthetic benchmark: 20,000 text cards, 201 decks, 5 runs each, median initial JavaScript + home render 82.4 ms (v0.11) vs 49.3 ms (v0.12); cached home rerender 59.6 ms vs 5.4 ms. These timings exclude Android/Flutter/WebView startup, and use an in-memory storage substitute. `tests/check_performance.py` accepts the previous standalone HTML as an optional baseline. Browser performance marks: `jona-home-js`, `jona-home-paint-proxy`.
+
+## Limitations
+Not an APK build or physical-device test. Full JSON still loads at startup and is saved synchronously. SQLite migration, true disk-level lazy loading, external media storage, native startup profiling, and full FSRS/APKG export remain pending. Android native save/share and importer execution remain unverified. Camera thumbnail capture, installed sound recorder dependency and WebView storage limits are unchanged. Back up existing data before updating.
