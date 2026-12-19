@@ -1,0 +1,40 @@
+JONA — CHANGELOG
+Version: v0.15 → v0.17
+Date: 19 December 2026
+
+V0.16
+1. Card review: removed the flag shortcut and placed Edit (pencil) beside Add (+).
+2. Reduced unnecessary vertical scrolling on short cards.
+3. Card editor: compact two-line Front and Back text fields.
+4. Next arrow on the final card/box reaches Practice Complete, even when cards were skipped.
+5. Unrated cards count as skipped; only fully rated Daily Practice boxes become green.
+6. Recall Results: separated bold Markdown headings, spacing, reviewed/planned cards, skipped count and percentage, new cards added, coverage, recall ratings and progress.
+7. Deck options: persistent Collapsed decks preference; collapsed shows top-level decks and immediate subdecks; expanded shows all levels.
+8. Review menu: copy questions and answers from the selected deck and its descendants in numbered format.
+9. Browser file transfer: validated JSON restore and TSV/TXT/CSV text-card merge, with duplicate detection.
+
+V0.17
+1. Moved the current-question copy button from question content to the Card x/y progress row.
+2. Added independent copy controls to each Daily Practice box; copies numbered Front/Back pairs from that box only, without changing the current review position.
+3. Added distinct Import and Export entries in Settings > Data management and retained drawer access.
+4. Android: routed TSV, TXT and CSV input through native file selection, text preview, confirmation and merge rather than incorrectly treating it as JSON.
+5. JSON import validates the backup and requests confirmation before replacing the current collection.
+6. JSON exports support full collection save and save/share, including cards, decks, attachments, settings and review history.
+7. Anki TSV exports support all decks or a selected deck, with save/share options; text and deck paths only, without scheduling or media.
+8. APKG import remains Android-only for compatible basic/reversed templates; normalized database schema detection improved. Unsupported/oversized media is skipped and reported, subject to the 2 MB aggregate image budget.
+9. Native clipboard feedback applies to copied questions, boxes and results.
+10. Existing v0.16 changes, flashcards, modes, compact Resume cards, branding and offline storage retained.
+
+GITHUB FILES
+assets/index.html — Android WebView UI.
+docs/index.html — matching interactive browser UI, suitable for GitHub Pages.
+lib/main.dart — Flutter bridge for clipboard and file transfer.
+native/MainActivity.kt — Android document picker, file transfer and Anki import.
+pubspec.yaml — version 0.17.0+17.
+tests/check_v17_logic.cjs — simulated bridge and core logic tests.
+
+VALIDATION AND KNOWN LIMITATIONS
+- JavaScript syntax, core logic tests (mock DOM), exact box-copy scope, native bridge payloads, duplicate handling, setup shell syntax, matching HTML copies and ZIP integrity checked.
+- Flutter/Kotlin compilation, visual browser testing and physical-device file picker, clipboard and import/export verification remain pending.
+- APKG export not available. APKG import is not fully compatible with all Anki card templates, scheduling and media; WebView storage quotas still apply.
+- Back up the existing collection before upgrading. Use the same application ID and signing key for in-place Android updates.

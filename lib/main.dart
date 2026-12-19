@@ -25,15 +25,26 @@ class _JonaHomeState extends State<JonaHome> {
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.black)
       ..addJavaScriptChannel('JonaClipboard', onMessageReceived: (message) async {
-        try { await Clipboard.setData(ClipboardData(text: message.message)); notify('Results copied'); }
-        catch (_) { notify('Could not copy results.'); }
+        try { await Clipboard.setData(ClipboardData(text: message.message)); notify('Copied to clipboard'); }
+        catch (_) { notify('Could not copy to clipboard.'); }
       })
       ..addJavaScriptChannel('JonaFiles', onMessageReceived: (message) => handleFile(message.message))
       ..loadFlutterAsset('assets/index.html');
   }
   void notify(String message) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message))); }
+  // Android WebView can return JS strings either raw or JSON-quoted.
+  String bridgeString(Object result) {
+    final value = result.toString();
+    try { final decoded = jsonDecode(value); if (decoded is String) return decoded; } catch (_) {}
+    return value;
+  }
+  Map<String, dynamic> decodeBridgeMap(Object result) {
+    final decoded = jsonDecode(bridgeString(result));
+    if (decoded is! Map) throw const FormatException('Unexpected response from the import preview.');
+    return Map<String, dynamic>.from(decoded);
+  }
   Future<void> handleFile(String message) async {
-    if (busy) return;
+    if (busy) { notify('Please wait for the current file operation.'); return; }
     if (mounted) setState(() => busy = true);
     else return;
     try {
@@ -52,21 +63,55 @@ class _JonaHomeState extends State<JonaHome> {
         final ok = await files.invokeMethod<bool>('save', {'name': request['name'] ?? 'jona-backup-${DateTime.now().toIso8601String().substring(0,10)}.json', 'mime': request['mime'] ?? 'application/json', 'share': request['share'] == true, 'data': request['data']});
         notify(ok == true ? 'File exported successfully.' : 'Export cancelled.');
       } else if (request['action'] == 'import') {
-        final raw = await files.invokeMethod<String>('open');
+        final format = request['format'] as String?;
+        final raw = await files.invokeMethod<String>('open', {'format': format});
         if (raw == null) { notify('Import cancelled.'); return; }
-        final dynamic parsed;
-        try { parsed = jsonDecode(raw.replaceFirst(RegExp(r'^\uFEFF'), '')); }
-        catch (_) { throw const FormatException('Choose a Jona JSON backup or supported Anki APKG file.'); }
+        final clean = raw.replaceFirst(RegExp(r'^\uFEFF'), '');
+        dynamic parsed;
+        try { parsed = jsonDecode(clean); } catch (_) { parsed = null; }
+        if (format == 'text' || (format == null && parsed == null && !clean.trimLeft().startsWith('{'))) {
+          if (parsed != null || clean.trimLeft().startsWith('{')) {
+            throw const FormatException('Choose a TSV, TXT or CSV text export, not a JSON or APKG backup.');
+          }
+          final encodedText = jsonEncode(clean);
+          final preview = await controller.runJavaScriptReturningResult('jonaInspectText($encodedText)');
+          final info = decodeBridgeMap(preview);
+          if (info['error'] != null) throw FormatException(info['error'].toString());
+          if (!mounted) return;
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Import text cards?'),
+              content: Text('${info['count']} cards found. Front and Back will be merged into the collection. Duplicate cards are skipped. Existing cards are not replaced.'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Import')),
+              ],
+            ),
+          );
+          if (confirmed != true) { notify('Import cancelled.'); return; }
+          final result = await controller.runJavaScriptReturningResult('jonaImportText($encodedText)');
+          notify(bridgeString(result));
+          return;
+        }
+        if (parsed == null) throw const FormatException('Invalid backup. Select a supported JSON, APKG or text file.');
+        if (format == 'json' && parsed is Map && parsed['ankiImport'] == true) {
+          throw const FormatException('This is an Anki package. Choose Anki deck (.apkg).');
+        }
+        if (format == 'apkg' && !(parsed is Map && parsed['ankiImport'] == true)) {
+          throw const FormatException('Choose a supported Anki APKG deck.');
+        }
         if (parsed is Map && parsed['ankiImport'] == true) {
           final count = (parsed['cards'] as List).length;
           final skipped = parsed['skipped'];
+          final skippedMedia = parsed['skippedMedia'] ?? 0;
           if (count == 0) { notify('No supported basic cards found. Skipped: $skipped.'); return; }
           if (!mounted) return;
-          final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('Import Anki cards?'), content: Text('$count supported cards, $skipped unsupported cards skipped. Cards are merged as new; supported images and basic formatting are retained; Anki scheduling is not preserved.'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Import'))]));
+          final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('Import Anki cards?'), content: Text('$count supported cards, $skipped unsupported cards skipped. Cards are merged as new; supported images and basic formatting are retained; Anki scheduling is not preserved. $skippedMedia media files are unsupported, missing or above the image budget.'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Import'))]));
           if (confirmed != true) return;
           final encoded = jsonEncode(jsonEncode(parsed));
           final result = await controller.runJavaScriptReturningResult('jonaMergeAnki($encoded)');
-          notify(result.toString());
+          notify(bridgeString(result));
           return;
         }
         final encoded = jsonEncode(jsonEncode(parsed));

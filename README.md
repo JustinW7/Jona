@@ -1,3 +1,22 @@
+# Jona Android v0.17 — Box copy and file transfer
+
+Includes the v0.16 review completion, compact editor, collapsed deck preference and updated Recall Results. The question-copy icon is beside the card position. Daily Practice boxes have separate open and copy controls; a box copy includes only its questions and answers and leaves the current position unchanged. Native clipboard is used on Android.
+
+## Build on Linux
+```bash
+bash setup.sh
+flutter build apk --release --split-per-abi
+```
+For a universal APK, use `flutter build apk --release` instead. The package/application ID remains `com.jona.jona`; keep the same signing key to install over a previous release. The interactive HTML is also available in `docs/index.html`, identical to `assets/index.html`.
+
+## Import and export
+Open Settings → Data management (or use the drawer). Select JSON to restore (replacement with confirmation), Anki text to merge TSV/TXT/CSV (preview and duplicate skipping), or Anki APKG to merge compatible basic cards via Android's document picker. The Dart bridge now actually routes text files to the HTML importer. JSON and Anki text exports can be saved or saved and shared via the Android document picker. The standalone HTML supports JSON and text import; APKG import needs Android. TSV is text only and does not preserve scheduling or attachments. APKG support remains limited to compatible basic/reversed card templates and supported embedded images, with a 2 MB total image budget; unsupported media is reported and omitted. The WebView localStorage quota and APKG import size/card limits still apply. Full APKG export is not available. Export a full JSON backup before installing the update.
+
+## Validation
+`node tests/check_v17_logic.cjs` exercises quoted text parsing, native bridge message payloads, current-question copy, exact box-copy scope, final-arrow completion, skipped counts, JSON validation and text merge duplicate detection using a mock DOM (not an Android device). JavaScript syntax, setup shell syntax, identical HTML copies and archive integrity checked. Flutter SDK and usable Chromium are not present in the build environment; Android/Kotlin compilation, visual browser testing, native pickers, actual clipboard and physical-device import/export are unverified.
+
+Earlier release notes below are historical.
+
 # Jona Android v0.15 — Recall Results
 
 Includes compact four Resume slots, review deck hierarchy, and shared completion report with Copy Results. Native Flutter clipboard bridge added; standalone HTML retains browser clipboard fallback. Progress is change in Good + Easy share in percentage points; unavailable for missing baseline. Review time is summed across rated cards. Build with bash setup.sh and flutter build apk --release. Android build and device testing not performed.

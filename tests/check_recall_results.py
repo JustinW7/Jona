@@ -9,6 +9,6 @@ with sync_playwright() as p:
     for i in range(n): page.evaluate("answer('Good')")
     page.get_by_role('button',name='Copy Results').click()
     report=page.evaluate('window.copiedReport')
-    assert '**Recall Results**' in report and f'Total cards - {n}' in report and f'Good - {n}, 100%' in report, report
+    assert '**Recall Results**' in report and f'Total cards: {n}' in report and f'Good: {n}, 100%' in report, report
     print('PASS: Review completion, rating totals and clipboard bridge payload')
     b.close()

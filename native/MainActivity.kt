@@ -12,6 +12,7 @@ class MainActivity : FlutterActivity() {
     private var backup: String? = null
     private var shareAfterSave = false
     private var exportMime = "application/json"
+    private var openFormat: String? = null
     private val openCode = 4101
     private val saveCode = 4102
     private val mediaCode = 4103
@@ -37,6 +38,7 @@ class MainActivity : FlutterActivity() {
                     startActivityForResult(mediaIntent, mediaCode)
                     return@setMethodCallHandler
                 }
+                openFormat = if (call.method == "open") call.argument<String>("format") else null
                 val intent = if (call.method == "open") Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
@@ -89,18 +91,23 @@ class MainActivity : FlutterActivity() {
         val payload = backup
         val share = shareAfterSave
         val mime = exportMime
+        val format = openFormat
         if (resultCode != Activity.RESULT_OK || data?.data == null) { pending = null; backup = null; result.success(null); return }
         val uri = data.data!!
         Thread {
             try {
-                stage = "reading selected file"
+                stage = if (requestCode == openCode) "reading selected file" else "writing export"
                 val output: Any = if (requestCode == openCode) {
                     val file = java.io.File.createTempFile("jona-import", ".tmp", cacheDir)
                     try {
                         contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { boundedCopy(input, it, 128L * 1024 * 1024) } }
                             ?: throw IllegalStateException("Unable to open file")
                         val zip = file.inputStream().use { it.read() == 80 && it.read() == 75 }
-                        if (zip) importAnki(file) else {
+                        if (zip) {
+                            require(format == null || format == "apkg") { "Select Anki deck (.apkg) from Import" }
+                            importAnki(file)
+                        } else {
+                            require(format != "apkg") { "Selected file is not an Anki APKG package" }
                             require(file.length() <= 32L * 1024 * 1024) { "Backup exceeds 32 MB" }
                             file.readText(Charsets.UTF_8)
                         }
@@ -150,6 +157,7 @@ class MainActivity : FlutterActivity() {
         val tmp = java.io.File.createTempFile("anki-collection", ".db", cacheDir)
         try {
             val media = org.json.JSONObject()
+            var skippedMedia = 0
             var modern = false
             java.util.zip.ZipFile(file).use { zip ->
                 modern = zip.getEntry("collection.anki21b") != null
@@ -175,11 +183,16 @@ class MainActivity : FlutterActivity() {
                     }
                     var total = 0L
                     for ((key, name) in names) {
-                        val mime = when (name.substringAfterLast('.').lowercase()) { "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "gif" -> "image/gif"; "webp" -> "image/webp"; else -> continue }
-                        val e = zip.getEntry(key) ?: continue
-                        val bytes = java.io.ByteArrayOutputStream().also { unpack(e, it, 2L * 1024 * 1024) }.toByteArray()
+                        val mime = when (name.substringAfterLast('.').lowercase()) { "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "gif" -> "image/gif"; "webp" -> "image/webp"; else -> { skippedMedia++; continue } }
+                        val e = zip.getEntry(key)
+                        if (e == null) { skippedMedia++; continue }
+                        val bytes = try {
+                            java.io.ByteArrayOutputStream().also { unpack(e, it, 2L * 1024 * 1024) }.toByteArray()
+                        } catch (_: IllegalArgumentException) {
+                            skippedMedia++; continue
+                        }
+                        if (total + bytes.size > 2L * 1024 * 1024) { skippedMedia++; continue }
                         total += bytes.size
-                        require(total <= 2L * 1024 * 1024) { "Image import exceeds prototype 2 MB limit" }
                         media.put(name, "data:$mime;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
                     }
                 }
@@ -191,7 +204,10 @@ class MainActivity : FlutterActivity() {
                 val names = mutableMapOf<Long, String>()
                 val fields = mutableMapOf<Long, MutableMap<Int, String>>()
                 val templates = mutableMapOf<Pair<Long, Int>, String>()
-                if (modern) {
+                val normalized = sql.rawQuery("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('decks','fields','templates')", null).use {
+                    it.moveToFirst() && it.getInt(0) == 3
+                }
+                if (normalized) {
                     sql.rawQuery("SELECT id,name FROM decks", null).use { while(it.moveToNext()) names[it.getLong(0)] = it.getString(1).replace("\u001f", "::") }
                     sql.rawQuery("SELECT ntid,ord,name FROM fields", null).use { while(it.moveToNext()) fields.getOrPut(it.getLong(0)){mutableMapOf()}[it.getInt(1)] = it.getString(2) }
                     sql.rawQuery("SELECT ntid,ord,config FROM templates", null).use { while(it.moveToNext()) templates[Pair(it.getLong(0),it.getInt(1))] = AnkiProto.string(it.getBlob(2),1) }
@@ -212,7 +228,7 @@ class MainActivity : FlutterActivity() {
                 sql.rawQuery("SELECT c.id,c.did,c.ord,n.mid,n.flds,n.guid FROM cards c JOIN notes n ON c.nid=n.id ORDER BY c.id", null).use { c ->
                     while(c.moveToNext()) {
                         require(cards.length()+skipped < 20000) { "Maximum 20,000 cards per import" }
-                        val fs=fields[c.getLong(3)]; val q=templates[Pair(c.getLong(3),c.getInt(2))]?.trim(); val values=c.getString(4).split('\u001f')
+                        val fs=fields[c.getLong(3)]; val q=templates[Pair(c.getLong(3),c.getInt(2))]?.replace(Regex("(?is)</?(?:div|span|p|br)\\b[^>]*>"), "")?.trim(); val values=c.getString(4).split('\u001f')
                         val forward=fs?.get(0)?.let { "{{$it}}" }; val reverse=fs?.get(1)?.let { "{{$it}}" }
                         if(values.size<2 || q==null || forward==null || reverse==null || (q!=forward && q!=reverse) || values.any { Regex("(?i)\\[sound:|<audio|<video|<svg|<math").containsMatchIn(it) }) { skipped++; continue }
                         val a=values[if(q==reverse) 1 else 0]; val b=values[if(q==reverse) 0 else 1]
@@ -223,7 +239,7 @@ class MainActivity : FlutterActivity() {
                 }
             }
             stage = "preparing import result"
-            return org.json.JSONObject().put("ankiImport",true).put("cards",cards).put("media",media).put("skipped",skipped).toString()
+            return org.json.JSONObject().put("ankiImport",true).put("cards",cards).put("media",media).put("skipped",skipped).put("skippedMedia",skippedMedia).toString()
         } finally { tmp.delete() }
     }
 }
